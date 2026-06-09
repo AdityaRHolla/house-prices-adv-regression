@@ -1,0 +1,16 @@
+Run: initial_ridge_baseline | Ridge Baseline CV | Validation RMSE: 0.11488
+Run: lasso_alpha_0005 | Lasso Feature Selection | Validation RMSE: 0.11513
+Run: lasso_alpha_0005 | Scaled Lasso Loop | Validation RMSE: 0.11738
+Run: elasticnet_baseline | ElasticNet Hybrid | Validation RMSE: 0.11949
+Run: random_forest_baseline | Random Forest Tree Ensemble | Validation RMSE: 0.13233
+Run: xgboost_baseline | XGBoost Regressor | Validation RMSE: 0.11811
+Run: ridge_with_neighborhood_interactions | Ridge Baseline CV | Validation RMSE: 0.11511
+Run: ridge_with_correlation_mask | Ridge Baseline CV | Validation RMSE: 0.11545
+Run: protected_and_scaled_ridge | Scaled Ridge Loop | Validation RMSE: 0.12005
+Run: unscaled_ridge_with_protected_mask | Unscaled Ridge (Alpha=10.0) | Validation RMSE: 0.11521
+Run: optimized_unscaled_ridge_alpha_5.0 | Unscaled Ridge (Alpha=5.0) | Validation RMSE: 0.11504
+Run: unscaled_ridge_vif_filtered_alpha_7.5 | Unscaled Ridge (Alpha=7.5) | Validation RMSE: 0.11506
+Run: unscaled_ridge_no_mask_alpha_7.5 | Unscaled Ridge (Alpha=7.5) | Validation RMSE: 0.11510
+Run: unscaled_ridge_fixed_skew_alpha_12.5 | Unscaled Ridge (Alpha=12.5) | Validation RMSE: 0.11455
+Run: final_aligned_production_ridge | Unscaled Ridge (Alpha=12.5) | Validation RMSE: 0.11455
+Run: final_isolated_skew_ridge | Unscaled Ridge (Alpha=12.5) | Validation RMSE: 0.11455
