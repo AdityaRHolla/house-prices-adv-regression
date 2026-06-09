@@ -3,10 +3,6 @@ import numpy as np
 import pandas as pd
 from sklearn.model_selection import KFold
 from sklearn.linear_model import Ridge
-from sklearn.linear_model import Lasso
-from sklearn.preprocessing import StandardScaler
-from sklearn.linear_model import ElasticNet
-from sklearn.ensemble import RandomForestRegressor
 from xgboost import XGBRegressor
 from sklearn.metrics import root_mean_squared_error
 from src import config
@@ -86,137 +82,7 @@ def run_ridge_baseline_training(
             f"Run: {experiment_name} | Unscaled Ridge (Alpha={alpha}) | Validation RMSE: {global_rmse:.5f}\n"
         )
 
-    print(f"📝 Appended score cleanly to metrics ledger file.")
-    return trained_models, oof_predictions
-
-
-def run_lasso_training(
-    X_train: pd.DataFrame,
-    y_train_log: pd.Series,
-    experiment_name: str = "scaled_lasso_run",
-) -> tuple[list, np.ndarray]:
-    """Trains a Lasso Regression model with fold-isolated feature standardization."""
-    print("🤠 Initializing Scaled Lasso feature selection engine...")
-
-    oof_predictions = np.zeros(X_train.shape[0])
-    kf = KFold(n_splits=config.N_SPLITS, shuffle=True, random_state=config.RANDOM_STATE)
-    trained_models = []
-
-    for fold, (train_idx, val_idx) in enumerate(kf.split(X_train, y_train_log)):
-        X_tr, X_va = X_train.iloc[train_idx], X_train.iloc[val_idx]
-        y_tr, y_va = y_train_log.iloc[train_idx], y_train_log.iloc[val_idx]
-
-        # --- FIX: Scale features inside the fold to protect convergence math ---
-        scaler = StandardScaler()
-        X_tr_scaled = scaler.fit_transform(X_tr)
-        X_va_scaled = scaler.transform(X_va)
-
-        # Standard L1 penalty tuning for scaled features
-        model = Lasso(alpha=0.005, random_state=config.RANDOM_STATE, max_iter=3000)
-        model.fit(X_tr_scaled, y_tr)
-
-        # Predict using scaled validation features
-        oof_predictions[val_idx] = model.predict(X_va_scaled)
-
-        # Save both scaler and model together as a tuple for future test inference
-        trained_models.append((scaler, model))
-
-        fold_rmse = root_mean_squared_error(y_va, oof_predictions[val_idx])
-        print(f"  🔸 Fold {fold + 1} Scaled Lasso Validation RMSE: {fold_rmse:.5f}")
-
-    global_rmse = root_mean_squared_error(y_train_log, oof_predictions)
-    print(f"\n🎉 Scaled Lasso Out-of-Fold Validation RMSE Score: {global_rmse:.5f}")
-
-    # Write metrics cleanly to your text ledger file
-    ledger_path = os.path.join(config.BASE_DIR, "metrics_ledger.txt")
-    with open(ledger_path, "a") as f:
-        f.write(
-            f"Run: {experiment_name} | Scaled Lasso Loop | Validation RMSE: {global_rmse:.5f}\n"
-        )
-
     print("📝 Appended score cleanly to metrics ledger file.")
-    return trained_models, oof_predictions
-
-
-def run_elasticnet_training(
-    X_train: pd.DataFrame,
-    y_train_log: pd.Series,
-    experiment_name: str = "elasticnet_run",
-) -> tuple[list, np.ndarray]:
-    """Trains an ElasticNet hybrid model using fold-isolated feature standardization."""
-    print("🧬 Initializing ElasticNet hybrid engine...")
-    oof_predictions = np.zeros(len(X_train))
-    kf = KFold(n_splits=config.N_SPLITS, shuffle=True, random_state=config.RANDOM_STATE)
-    trained_models = []
-
-    for fold, (train_idx, val_idx) in enumerate(kf.split(X_train, y_train_log)):
-        X_tr, X_va = X_train.iloc[train_idx], X_train.iloc[val_idx]
-        y_tr, y_va = y_train_log.iloc[train_idx], y_train_log.iloc[val_idx]
-
-        scaler = StandardScaler()
-        X_tr_scaled = scaler.fit_transform(X_tr)
-        X_va_scaled = scaler.transform(X_va)
-
-        # l1_ratio=0.5 splits the penalty equally between Ridge and Lasso
-        model = ElasticNet(
-            alpha=0.001, l1_ratio=0.5, random_state=config.RANDOM_STATE, max_iter=3000
-        )
-        model.fit(X_tr_scaled, y_tr)
-
-        oof_predictions[val_idx] = model.predict(X_va_scaled)
-        trained_models.append((scaler, model))
-
-        fold_rmse = root_mean_squared_error(y_va, oof_predictions[val_idx])
-        print(f"  🔹 Fold {fold + 1} ElasticNet RMSE: {fold_rmse:.5f}")
-
-    global_rmse = root_mean_squared_error(y_train_log, oof_predictions)
-    print(f"\n🎉 ElasticNet Out-of-Fold Validation RMSE Score: {global_rmse:.5f}")
-
-    with open(os.path.join(config.BASE_DIR, "metrics_ledger.txt"), "a") as f:
-        f.write(
-            f"Run: {experiment_name} | ElasticNet Hybrid | Validation RMSE: {global_rmse:.5f}\n"
-        )
-    return trained_models, oof_predictions
-
-
-def run_random_forest_training(
-    X_train: pd.DataFrame,
-    y_train_log: pd.Series,
-    experiment_name: str = "random_forest_run",
-) -> tuple[list, np.ndarray]:
-    """Trains a non-linear Random Forest ensemble. (No scaling required)"""
-    print("🌲 Initializing Random Forest ensemble engine...")
-    oof_predictions = np.zeros(len(X_train))
-    kf = KFold(n_splits=config.N_SPLITS, shuffle=True, random_state=config.RANDOM_STATE)
-    trained_models = []
-
-    for fold, (train_idx, val_idx) in enumerate(kf.split(X_train, y_train_log)):
-        X_tr, X_va = X_train.iloc[train_idx], X_train.iloc[val_idx]
-        y_tr, y_va = y_train_log.iloc[train_idx], y_train_log.iloc[val_idx]
-
-        # Restrict depth and features slightly to protect against overfitting on small samples
-        model = RandomForestRegressor(
-            n_estimators=300,
-            max_depth=15,
-            max_features="sqrt",
-            random_state=config.RANDOM_STATE,
-            n_jobs=-1,
-        )
-        model.fit(X_tr, y_tr)
-
-        oof_predictions[val_idx] = model.predict(X_va)
-        trained_models.append(model)
-
-        fold_rmse = root_mean_squared_error(y_va, oof_predictions[val_idx])
-        print(f"  🔹 Fold {fold + 1} Random Forest RMSE: {fold_rmse:.5f}")
-
-    global_rmse = root_mean_squared_error(y_train_log, oof_predictions)
-    print(f"\n🎉 Random Forest Out-of-Fold Validation RMSE Score: {global_rmse:.5f}")
-
-    with open(os.path.join(config.BASE_DIR, "metrics_ledger.txt"), "a") as f:
-        f.write(
-            f"Run: {experiment_name} | Random Forest Tree Ensemble | Validation RMSE: {global_rmse:.5f}\n"
-        )
     return trained_models, oof_predictions
 
 
@@ -266,35 +132,104 @@ def run_xgboost_training(
     return trained_models, oof_predictions
 
 
-def generate_submission(
+def run_production_ensemble(
+    X_train: pd.DataFrame, y_train_log: pd.Series
+) -> tuple[list, list, float]:
+    """Trains independent Ridge and XGBoost pipelines and blends their predictions safely."""
+    print("🚀 Initializing production-grade Ensemble Blending loop...")
+
+    kf = KFold(n_splits=config.N_SPLITS, shuffle=True, random_state=config.RANDOM_STATE)
+
+    ridge_oof = np.zeros(len(X_train))
+    xgb_oof = np.zeros(len(X_train))
+
+    ridge_models = []
+    xgb_models = []
+
+    for fold, (train_idx, val_idx) in enumerate(kf.split(X_train)):
+        X_tr, X_va = X_train.iloc[train_idx], X_train.iloc[val_idx]
+        y_tr, y_va = y_train_log.iloc[train_idx], y_train_log.iloc[val_idx]
+
+        # 1. Train Ridge Baseline on this fold
+        ridge_model = Ridge(alpha=7.5, random_state=config.RANDOM_STATE)
+        ridge_model.fit(X_tr, y_tr)
+        ridge_oof[val_idx] = ridge_model.predict(X_va)
+        ridge_models.append(ridge_model)
+
+        # 2. Train XGBoost Challenger on this fold
+        xgb_model = XGBRegressor(
+            n_estimators=600,
+            learning_rate=0.03,
+            max_depth=4,
+            subsample=0.8,
+            colsample_bytree=0.8,
+            random_state=config.RANDOM_STATE,
+            n_jobs=-1,
+        )
+        xgb_model.fit(X_tr, y_tr, eval_set=[(X_va, y_va)], verbose=False)
+        xgb_oof[val_idx] = xgb_model.predict(X_va)
+        xgb_models.append(xgb_model)
+
+        print(f"  🔹 Fold {fold + 1} Pipelines Completed.")
+
+    # Calculate individual baseline scores
+    ridge_score = root_mean_squared_error(y_train_log, ridge_oof)
+    xgb_score = root_mean_squared_error(y_train_log, xgb_oof)
+
+    # 3. Blend predictions (70% Ridge weight to prioritize linear stability, 30% XGBoost to fix anomalies)
+    blended_oof = (0.7 * ridge_oof) + (0.3 * xgb_oof)
+    ensemble_score = root_mean_squared_error(y_train_log, blended_oof)
+
+    print("\n📊 --- Cross-Validation Results ---")
+    print(f"    ▫️ Isolated Ridge RMSE  : {ridge_score:.5f}")
+    print(f"    ▫️ Isolated XGBoost RMSE: {xgb_score:.5f}")
+    print(f"    🌟 Blended Ensemble RMSE: {ensemble_score:.5f}")
+
+    with open(os.path.join(config.BASE_DIR, "metrics_ledger.txt"), "a") as f:
+        f.write(
+            f"Run: Production Ensemble Blend | Ridge 0.7 + XGB 0.3 | Blended Validation RMSE: {ensemble_score:.5f}\n"
+        )
+
+    return ridge_models, xgb_models, blended_oof
+
+
+def generate_ensemble_submission(
     X_train_reference: pd.DataFrame,
     X_test: pd.DataFrame,
     test_ids: pd.Series,
-    trained_models: list,
+    ridge_models: list,
+    xgb_models: list,
 ) -> pd.DataFrame:
-    """Forces column alignment and generates predictions using direct index positions."""
-    print("🔮 Aligning evaluation features and starting direct inference...")
+    """Combines predictions from linear and non-linear fold models using an ensemble blend."""
+    print("🔮 Aligning test matrices and launching ensemble inference...")
 
-    # Force test columns to match the training data layout exactly
+    # Force columns to match training blueprints exactly
     X_test_aligned = X_test.copy()
     X_test_aligned = X_test_aligned.reindex(
         columns=X_train_reference.columns, fill_value=0
     )
 
-    # Initialize a flat 1D array for predictions
-    test_preds_log = np.zeros(len(X_test_aligned))
+    ridge_preds_log = np.zeros(len(X_test_aligned))
+    xgb_preds_log = np.zeros(len(X_test_aligned))
 
-    # Average the predictions across all trained fold models
-    for model in trained_models:
-        test_preds_log += model.predict(X_test_aligned) / len(trained_models)
+    # 1. Collect Ridge predictions across folds
+    for model in ridge_models:
+        ridge_preds_log += model.predict(X_test_aligned) / len(ridge_models)
+
+    # 2. Collect XGBoost predictions across folds
+    for model in xgb_models:
+        xgb_preds_log += model.predict(X_test_aligned) / len(xgb_models)
+
+    # 3. Apply the 70/30 blending weights matching our validation script
+    final_blended_preds_log = (0.7 * ridge_preds_log) + (0.3 * xgb_preds_log)
 
     # Invert the log transform back to actual dollar amounts
-    final_raw_preds = np.expm1(test_preds_log)
+    final_raw_preds = np.expm1(final_blended_preds_log)
 
-    # Build your submission using a clean, safe dictionary structure
+    # Build final Kaggle compliant dataframe using direct index positions
     submission = pd.DataFrame({"Id": test_ids.values, "SalePrice": final_raw_preds})
 
     print(
-        f"✓ Direct inference complete. Generated predictions shape: {submission.shape}"
+        f"✓ Ensemble inference complete. Final output matrix shape: {submission.shape}"
     )
     return submission

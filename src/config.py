@@ -85,3 +85,4 @@ HIGH_ERROR_NEIGHBORHOODS: list[str] = [
 ]
 # --- Multicollinearity Mask Settings ---
 CORRELATION_THRESHOLD: float = 0.85
+DENSITY_TARGET_COL: str = "SalePrice"

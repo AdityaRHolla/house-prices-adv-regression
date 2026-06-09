@@ -14,3 +14,7 @@ Run: unscaled_ridge_no_mask_alpha_7.5 | Unscaled Ridge (Alpha=7.5) | Validation 
 Run: unscaled_ridge_fixed_skew_alpha_12.5 | Unscaled Ridge (Alpha=12.5) | Validation RMSE: 0.11455
 Run: final_aligned_production_ridge | Unscaled Ridge (Alpha=12.5) | Validation RMSE: 0.11455
 Run: final_isolated_skew_ridge | Unscaled Ridge (Alpha=12.5) | Validation RMSE: 0.11455
+Run: unscaled_ridge_with_nbhd_multipliers_alpha_12.5 | Unscaled Ridge (Alpha=12.5) | Validation RMSE: 0.11470
+Run: global_condition_adjusted_ridge | Unscaled Ridge (Alpha=10.0) | Validation RMSE: 0.11412
+Run: global_zoning_adjusted_ridge | Unscaled Ridge (Alpha=7.5) | Validation RMSE: 0.11370
+Run: Production Ensemble Blend | Ridge 0.7 + XGB 0.3 | Blended Validation RMSE: 0.11121

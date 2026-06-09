@@ -90,16 +90,15 @@ def encode_ordinal_features(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def engineer_domain_features(df: pd.DataFrame) -> pd.DataFrame:
-    """Creates powerful aggregated features based on real estate domain logic."""
-    print("🛠️ Engineering domain-specific property features...")
+    """Creates clean global real estate features without any hardcoded hacks."""
+    print("🛠️ Engineering global domain-specific property features...")
     df_feat = df.copy()
 
-    # [Keep all your existing code here for TotalSF, TotalBathrooms, PropertyAge, etc.]
+    # 1. Base Area Calculations
     if all(col in df_feat.columns for col in config.AREA_COLS):
         df_feat["TotalSF"] = (df_feat["GrLivArea"] + df_feat["TotalBsmtSF"]).astype(
             np.float32
         )
-
         df_feat["TotalPorchSF"] = (
             df_feat.get("OpenPorchSF", 0)
             + df_feat.get("EnclosedPorch", 0)
@@ -108,6 +107,7 @@ def engineer_domain_features(df: pd.DataFrame) -> pd.DataFrame:
             + df_feat.get("WoodDeckSF", 0)
         ).astype(np.float32)
 
+    # 2. Total Plumbing Capacity
     if all(col in df_feat.columns for col in config.BATH_COLS):
         df_feat["TotalBathrooms"] = (
             df_feat["FullBath"]
@@ -116,6 +116,7 @@ def engineer_domain_features(df: pd.DataFrame) -> pd.DataFrame:
             + (0.5 * df_feat["BsmtHalfBath"])
         ).astype(np.float32)
 
+    # 3. Structural Chronology
     if "YearBuilt" in df_feat.columns and "YrSold" in df_feat.columns:
         df_feat["PropertyAge"] = (df_feat["YrSold"] - df_feat["YearBuilt"]).astype(
             np.int16
@@ -130,36 +131,15 @@ def engineer_domain_features(df: pd.DataFrame) -> pd.DataFrame:
             df_feat["YearBuilt"] != df_feat["YearRemodAdd"]
         ).astype(np.int8)
 
-    for qual, cond in config.QUALITY_INTERACTION_COLS:
-        if qual in df_feat.columns and cond in df_feat.columns:
-            df_feat[f"{qual}_{cond}_Interaction"] = (
-                df_feat[qual] * df_feat[cond]
-            ).astype(np.int16)
+    # 4. Global Condition and Quality Weights
+    if "TotalSF" in df_feat.columns and "OverallCond" in df_feat.columns:
+        df_feat["Condition_Adjusted_SF"] = (
+            df_feat["TotalSF"] * (df_feat["OverallCond"] / 5.0)
+        ).astype(np.float32)
 
-    # --- NEW ADDITIONS FOR ADVANCED TUNING ---
-
-    # 1. Neighborhood Quality Multipliers: Helps the linear model penalize or boost specific target locations
-    if "Neighborhood" in df_feat.columns and "OverallQual" in df_feat.columns:
-        for nbhd in config.HIGH_ERROR_NEIGHBORHOODS:
-            df_feat[f"Is_{nbhd}"] = (df_feat["Neighborhood"] == nbhd).astype(np.int8)
-            df_feat[f"{nbhd}_Qual_Interaction"] = (
-                df_feat[f"Is_{nbhd}"] * df_feat["OverallQual"]
-            ).astype(np.int16)
-
-    # 2. Garage Delta Tracking: If a garage was added years after the house was built, it changes property value trends
-    if "YearBuilt" in df_feat.columns and "GarageYrBlt" in df_feat.columns:
-        # Fill missing garage years with house build year temporarily to do the math safely
-        temp_garage_yr = (
-            df_feat["GarageYrBlt"].replace(0, np.nan).fillna(df_feat["YearBuilt"])
-        )
-        df_feat["GarageAddedLater"] = (temp_garage_yr > df_feat["YearBuilt"]).astype(
-            np.int8
-        )
-
-    # 3. Overall Living Score: Combine total space with absolute quality grade
     if "TotalSF" in df_feat.columns and "OverallQual" in df_feat.columns:
-        df_feat["TotalSF_Qual_Score"] = (
-            df_feat["TotalSF"] * df_feat["OverallQual"]
+        df_feat["Quality_Adjusted_SF"] = (
+            df_feat["TotalSF"] * (df_feat["OverallQual"] / 5.0)
         ).astype(np.float32)
 
     return df_feat
@@ -186,10 +166,9 @@ def fix_numerical_skewness(
         "PropertyAge",
         "YearsSinceRemod",
         "GarageAddedLater",
-        "TotalSF_Qual_Score",
-        "OverallQual_OverallCond_Interaction",
-        "ExterQual_ExterCond_Interaction",
-        "BsmtQual_BsmtCond_Interaction",
+        "Condition_Adjusted_SF",
+        "Quality_Adjusted_SF",
+        "Commercial_LowQual_SF",
     ]
 
     calc_cols = [
@@ -283,38 +262,93 @@ def apply_vif_mask(
     return train_masked, test_masked
 
 
+def apply_neighborhood_multipliers(
+    train_df: pd.DataFrame, test_df: pd.DataFrame
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Applies a high-precision multiplier based on house condition, quality, and size."""
+    print("📈 Extracting high-precision quality-space density multipliers...")
+
+    df_train = train_df.copy()
+    df_test = test_df.copy()
+
+    # 1. Calculate a Total Space metric for both sets
+    df_train["_temp_total_sf"] = df_train["GrLivArea"] + df_train["TotalBsmtSF"]
+    df_test["_temp_total_sf"] = df_test["GrLivArea"] + df_test["TotalBsmtSF"]
+
+    # 2. Build a Capacity Score: Size multiplied by Quality and Condition
+    # This prevents rundown large houses from skewing the pricing line upward
+    df_train["_temp_capacity"] = (
+        df_train["_temp_total_sf"] * df_train["OverallQual"] * df_train["OverallCond"]
+    )
+    df_test["_temp_capacity"] = (
+        df_test["_temp_total_sf"] * df_test["OverallQual"] * df_test["OverallCond"]
+    )
+
+    # Reload raw targets for clean training baseline calculations
+    raw_train_prices = pd.read_csv(config.TRAIN_PATH)["SalePrice"].iloc[train_df.index]
+
+    # 3. Calculate the median price-per-capacity score for each neighborhood
+    precision_density_map = (
+        (raw_train_prices / df_train["_temp_capacity"])
+        .groupby(df_train["Neighborhood"])
+        .median()
+        .to_dict()
+    )
+
+    # 4. Map these precise density weights back to both datasets
+    df_train["Nbhd_Capacity_Weight"] = (
+        df_train["Neighborhood"]
+        .map(precision_density_map)
+        .fillna(2.0)
+        .astype(np.float32)
+    )
+    df_test["Nbhd_Capacity_Weight"] = (
+        df_test["Neighborhood"]
+        .map(precision_density_map)
+        .fillna(2.0)
+        .astype(np.float32)
+    )
+
+    # 5. Generate the final structural feature for the Ridge model
+    df_train["Localized_Capacity_Value"] = (
+        df_train["_temp_capacity"] * df_train["Nbhd_Capacity_Weight"]
+    ).astype(np.float32)
+    df_test["Localized_Capacity_Value"] = (
+        df_test["_temp_capacity"] * df_test["Nbhd_Capacity_Weight"]
+    ).astype(np.float32)
+
+    # Strip temporary working variables out of data frames
+    df_train = df_train.drop(columns=["_temp_total_sf", "_temp_capacity"])
+    df_test = df_test.drop(columns=["_temp_total_sf", "_temp_capacity"])
+
+    return df_train, df_test
+
+
 def run_clean_pipeline(
     train_df: pd.DataFrame, test_df: pd.DataFrame
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Orchestrates the entire cleaning and data transformation matrix pipeline."""
-    # Step 1: Structural verification health checks
+    """Orchestrates standard production data cleaning and transformation pipelines."""
     check_for_hidden_string_nulls(train_df, "Train")
     check_for_hidden_string_nulls(test_df, "Test")
 
-    # Step 2: Impute missing columns
     train_clean = impute_missing_values(train_df)
     test_clean = impute_missing_values(test_df)
 
-    # Step 3: Transform text scales into integers
     train_ord = encode_ordinal_features(train_clean)
     test_ord = encode_ordinal_features(test_clean)
 
-    # Step 4: Advanced domain feature engineering
     train_eng = engineer_domain_features(train_ord)
     test_eng = engineer_domain_features(test_ord)
 
-    # --- FIX: Pass both sets to isolate the skewness calculations safely ---
     train_norm, test_norm = fix_numerical_skewness(train_eng, test_eng)
 
-    # Step 5: Use dummy encoding to handle remaining text fields safely
     print("🎭 Running one-hot encoding across combined matrix frames...")
     combined = pd.concat([train_norm, test_norm], keys=["train", "test"])
     nominal_cols = combined.select_dtypes(include=["object"]).columns.tolist()
     combined_encoded = pd.get_dummies(combined, columns=nominal_cols, drop_first=True)
 
-    # Extract datasets with fully flattened standard indices
     X_train_final = combined_encoded.xs("train").copy().reset_index(drop=True)
-    X_test_final = combined_encoded.xs("test").copy()
+    X_test_final = combined_encoded.xs("test").copy().reset_index(drop=True)
 
     print(
         f"✓ Pipeline execution completed. Train: {X_train_final.shape} | Test: {X_test_final.shape}"
